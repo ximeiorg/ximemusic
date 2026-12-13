@@ -1,0 +1,100 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "color_page_background",
+      "value": "#F7F8FA"
+    },
+    {
+      "name": "color_topbar_tint_18",
+      "value": "#2EF7F8FA"
+    },
+    {
+      "name": "color_topbar_tint_40",
+      "value": "#66F7F8FA"
+    },
+    {
+      "name": "color_topbar_tint_weak",
+      "value": "#66F7F8FA"
+    },
+    {
+      "name": "color_topbar_tint_strong",
+      "value": "#B3F7F8FA"
+    },
+    {
+      "name": "color_page_background_glass",
+      "value": "#F2F7F8FA"
+    },
+    {
+      "name": "color_page_background_fade",
+      "value": "#00F7F8FA"
+    },
+    {
+      "name": "color_surface",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "color_surface_elevated",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "color_text_primary",
+      "value": "#17181A"
+    },
+    {
+      "name": "color_text_secondary",
+      "value": "#6B7075"
+    },
+    {
+      "name": "color_accent",
+      "value": "#F43F5E"
+    },
+    {
+      "name": "color_divider",
+      "value": "#E3E5E8"
+    },
+    {
+      "name": "color_cover_placeholder",
+      "value": "#ECEFF3"
+    },
+    {
+      "name": "color_material_tint",
+      "value": "#CCFFFFFF"
+    },
+    {
+      "name": "color_accent_soft",
+      "value": "#1FFF5C7A"
+    },
+    {
+      "name": "color_segment_track",
+      "value": "#F0F1F3"
+    },
+    {
+      "name": "color_disc_light",
+      "value": "#4A4F57"
+    },
+    {
+      "name": "color_disc_dark",
+      "value": "#24272C"
+    },
+    {
+      "name": "color_disc_groove",
+      "value": "#6B7079"
+    },
+    {
+      "name": "color_disc_edge",
+      "value": "#1B1E22"
+    },
+    {
+      "name": "color_disc_label",
+      "value": "#F43F5E"
+    },
+    {
+      "name": "color_titlebar_icon_bg",
+      "value": "#FFFFFF"
+    }
+  ]
+}

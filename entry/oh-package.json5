@@ -1,0 +1,10 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Xime Music 主模块",
+  "main": "",
+  "author": "Xime Music contributors",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {}
+}
+

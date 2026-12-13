@@ -1,0 +1,5 @@
+#!/bin/sh
+# 提交前把 build-profile.json5 的签名配置从暂存内容中剥离（工作区不动）
+set -e
+git_root=$(git rev-parse --show-toplevel)
+python3 "$git_root/scripts/git-hooks/strip-signing.py"

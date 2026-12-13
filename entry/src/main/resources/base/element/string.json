@@ -1,0 +1,44 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "module description"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "description"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "曦码音乐"
+    },
+    {
+      "name": "reason_keep_background_running",
+      "value": "用于音乐播放期间保持后台运行，避免锁屏或切后台后播放被系统暂停"
+    },
+    {
+      "name": "reason_file_access_persist",
+      "value": "用于持久保存您授权的音乐目录访问权限，下次启动无需重新授权"
+    },
+    {
+      "name": "reason_internet_debug_import",
+      "value": "用于调试通道从开发机拉取测试音频文件"
+    },
+    {
+      "name": "form_display_name",
+      "value": "正在播放"
+    },
+    {
+      "name": "form_wide_name",
+      "value": "正在播放·横幅"
+    },
+    {
+      "name": "form_hero_name",
+      "value": "正在播放·英雄"
+    },
+    {
+      "name": "form_description",
+      "value": "展示当前播放曲目的桌面卡片"
+    }
+  ]
+}

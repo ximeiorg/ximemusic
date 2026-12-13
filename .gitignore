@@ -1,0 +1,32 @@
+/node_modules
+/oh_modules
+/local.properties
+/.idea
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+
+# 签名材料与密钥：绝不入库
+*.p12
+*.cer
+*.p7b
+*.pem
+*.key
+*.jks
+*.keystore
+/.ohos
+
+# 本地调试与自动化产物
+/.pi
+/screenshots
+__pycache__/
+*.log
+*.hap
+*.hsp
+*.app
+.DS_Store

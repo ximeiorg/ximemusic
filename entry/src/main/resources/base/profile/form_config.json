@@ -1,0 +1,55 @@
+{
+  "forms": [
+    {
+      "name": "PlayerCard",
+      "displayName": "$string:form_display_name",
+      "description": "$string:form_description",
+      "src": "./ets/card/PlayerCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDefault": true,
+      "updateEnabled": true,
+      "updateDuration": 0,
+      "defaultDimension": "2*2",
+      "supportDimensions": ["2*2"]
+    },
+    {
+      "name": "PlayerWide",
+      "displayName": "$string:form_wide_name",
+      "description": "$string:form_description",
+      "src": "./ets/card/PlayerWideCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDefault": false,
+      "updateEnabled": true,
+      "updateDuration": 0,
+      "defaultDimension": "2*4",
+      "supportDimensions": ["2*4"]
+    },
+    {
+      "name": "PlayerHero",
+      "displayName": "$string:form_hero_name",
+      "description": "$string:form_description",
+      "src": "./ets/card/PlayerHeroCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDefault": false,
+      "updateEnabled": true,
+      "updateDuration": 0,
+      "defaultDimension": "4*4",
+      "supportDimensions": ["4*4"]
+    }
+  ]
+}
