@@ -30,6 +30,8 @@ import { PlaybackCoordinator, RepeatMode } from './PlaybackCoordinator';
 import { Queue } from './Queue';
 import { MultiQueueBoard, SlotView, QueueSlot } from './MultiQueues';
 import { LyricLoader } from '../data/lyrics/LyricLoader';
+import { CoverCache } from '../data/CoverCache';
+import image from '@ohos.multimedia.image';
 import { SemanticLyrics } from '../data/lyrics/LyricModels';
 import { SleepTimer } from './SleepTimer';
 import { LastPlayed, LastPlayedState } from './LastPlayed';
@@ -617,6 +619,8 @@ export class PlaybackService {
         }
       });
       await session.activate();
+      // 声明 url-cast 投播能力：系统投播框架据此放开可投播设备列表
+      await session.setExtras({ requireAbilityList: ['url-cast'] });
       LOG.info('av session activated');
     } catch (err) {
       LOG.error('createAVSession fail code=' + (err as BusinessError).code);
@@ -716,6 +720,14 @@ export class PlaybackService {
         artist: current.artist ?? '',
         album: current.album ?? ''
       };
+      // 投播内容行/播控中心封面：PixelMap 跨进程投递（沙箱路径渲染进程读不到）
+      if (current.coverPath !== null && this.context !== null) {
+        try {
+          metadata.mediaImage = await CoverCache.loadExact(this.context, current.coverPath, 256);
+        } catch (err) {
+          LOG.warn('cover for metadata fail');
+        }
+      }
       try {
         await session.setAVMetadata(metadata);
       } catch (err) {

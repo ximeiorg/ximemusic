@@ -122,13 +122,13 @@ export class PlaybackCoordinator {
     }
   }
 
-  /** 恢复：ended 态重播当前曲，否则续播（不回绕） */
+  /** 恢复：ended/末曲 stop 态重播当前曲，否则续播（不回绕） */
   async resume(): Promise<void> {
     const player: PlayerController | null = this.player;
     if (player === null) {
       return;
     }
-    if (this.ended) {
+    if (this.ended || player.state === PlayState.Stopped) {
       this.ended = false;
       await this.playCurrent();
       return;

@@ -509,7 +509,7 @@ export struct MainTabs {
   @Builder
   albumTile(item: AlbumBrief) {
     Column({ space: 6 }) {
-      CoverThumb({ path: item.coverPath, side: 96 })
+      CoverThumb({ path: item.coverPath, side: 96, radius: 12 })
       Text(item.title)
         .fontSize(13)
         .fontWeight(FontWeight.Medium)

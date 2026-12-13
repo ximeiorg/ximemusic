@@ -33,6 +33,7 @@ import { LibraryStore } from '../data/LibraryStore';
 import { PreferencesManager, PrefBoolKey, PrefIntKey } from '../data/PreferencesManager';
 import { Song } from '../model/LibraryEntities';
 import { window } from '@kit.ArkUI';
+import { AVCastPicker, AVCastPickerState } from '@kit.AVSessionKit';
 import { Logger } from '../common/Logger';
 import EntryAbility from '../entryability/EntryAbility';
 import { StateKeys } from '../common/StateKeys';
@@ -335,7 +336,6 @@ export struct PlayerSheet {
   @State private boldTitle: boolean = true;
   @State private discRotation: boolean = true;
   @State private coverRadius: number = 0;
-  @State private speedRate: number = 1;
   @State private formatShow: boolean = false;
   /** P3-30 封面取色背景 */
   @State private schemeColor: string = '';
@@ -351,7 +351,6 @@ export struct PlayerSheet {
   /** P3-31 纯黑背景响应式 */
   @StorageProp('pureDarkOn') private pureDarkOn: boolean = false;
 
-  private static readonly SPEED_RATES: number[] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
   private static readonly SKIP_MS: number = 30000;
   private panStartY: number = 0;
   private tickId: number = -1;
@@ -392,7 +391,6 @@ export struct PlayerSheet {
     const service: PlaybackService | null = PlaybackService.instance;
     if (service !== null) {
       this.repeatMode = service.coordinatorRef.repeatMode;
-      this.speedRate = service.speedValue;
     }
     this.tick();
     this.tickId = setInterval((): void => {
@@ -563,27 +561,12 @@ export struct PlayerSheet {
 
   /** 随机播放开关：开启时打乱后续曲目，关闭时恢复原顺序 */
   private toggleShuffle(): void {
-    const service: PlaybackService | null = PlaybackService.instance;
-    if (service === null) {
+    if (this.shuffleOn) {
+      this.restoreShuffledOrder();
       return;
     }
-    if (this.shuffleOn) {
-      // 关闭：按开启前的顺序恢复队列（不打断当前播放）
-      const current: Song | null = service.queue.current;
-      const backup: Song[] = this.shuffleBackup;
-      if (backup.length > 0 && current !== null) {
-        let index: number = 0;
-        for (let i: number = 0; i < backup.length; i++) {
-          if (backup[i].path === current.path) {
-            index = i;
-            break;
-          }
-        }
-        service.queue.setQueue(backup, index);
-        this.refreshQueue();
-      }
-      this.shuffleBackup = [];
-      this.shuffleOn = false;
+    const service: PlaybackService | null = PlaybackService.instance;
+    if (service === null) {
       return;
     }
     // 开启：先备份原顺序，再打乱后续曲目
@@ -593,6 +576,29 @@ export struct PlayerSheet {
     }
     this.shuffleBackup = backup;
     this.shuffleOn = true;
+  }
+
+  /** 按开启前的顺序恢复队列（不打断当前播放） */
+  private restoreShuffledOrder(): void {
+    const service: PlaybackService | null = PlaybackService.instance;
+    if (service === null) {
+      return;
+    }
+    const current: Song | null = service.queue.current;
+    const backup: Song[] = this.shuffleBackup;
+    if (backup.length > 0 && current !== null) {
+      let index: number = 0;
+      for (let i: number = 0; i < backup.length; i++) {
+        if (backup[i].path === current.path) {
+          index = i;
+          break;
+        }
+      }
+      service.queue.setQueue(backup, index);
+      this.refreshQueue();
+    }
+    this.shuffleBackup = [];
+    this.shuffleOn = false;
   }
 
   /** 打乱当前曲之后的队列；返回是否实际打乱 */
@@ -1293,7 +1299,7 @@ export struct PlayerSheet {
           .opacity(this.glowShow ? 1 : 0)
           .animation({ duration: 500, curve: Curve.EaseInOut })
         }
-        // 顶栏：收起 + 睡眠定时器 + 倍速
+        // 顶栏：收起 + 睡眠定时器 + 播放设备
         Row() {
           this.buildIcon(() => $r('sys.symbol.chevron_down'), 22, () => this.fg1(),
             (): void => {
@@ -1305,24 +1311,16 @@ export struct PlayerSheet {
             (): void => {
               this.timerPanelShow = true;
             }, 'player_timer')
-          Button('倍速')
-            .fontSize(13)
-            .fontColor(this.speedLabel())
-            .height(36)
-            .borderRadius(18)
-            .backgroundColor((this.cover.length > 0 && !this.pureDarkOn) ?
-              Color.Transparent : this.pillBg())
-            .backgroundBlurStyle(BlurStyle.COMPONENT_THIN)
+          // 播放设备入口：系统投播选择器（扬声器/蓝牙/智能音箱等）
+          AVCastPicker({
+            customPicker: (): void => this.devicePickerBuilder(),
+            onStateChange: (state: AVCastPickerState): void => {
+              PLOG.info('device picker state=' + state);
+            }
+          })
+            .width(42)
+            .height(42)
             .margin({ left: 8 })
-            .bindMenu(PlayerSheet.SPEED_RATES.map((rate: number): MenuElement => {
-              return {
-                value: rate === 1 ? `${rate}x（正常）` : `${rate}x`,
-                action: (): void => {
-                  PlaybackService.instance?.setSpeed(rate);
-                  this.speedRate = rate;
-                }
-              };
-            }))
         }
         .width('100%')
         .padding({ left: 12, right: 16, top: 8 })
@@ -1497,7 +1495,7 @@ export struct PlayerSheet {
           .justifyContent(FlexAlign.Center)
           .padding({ top: 10 })
 
-          // P3-26 底栏：歌词 / 循环 / 收藏 / 随机 / 队列
+          // P3-26 底栏：歌词 / 播放模式 / 收藏 / 队列
           Row() {
             this.buildIcon(() => $r('sys.symbol.lyrics_square'), 20,
               () => this.showLyrics ? this.accentFg()
@@ -1505,12 +1503,11 @@ export struct PlayerSheet {
                 this.showLyrics = !this.showLyrics;
               })
             Blank()
-            this.buildIcon(() => this.repeatIcon(), 20,
-              () => this.repeatMode === RepeatMode.Off ?
-                this.fg2() : this.accentFg(),
-              (): void => {
-                this.repeatMode = PlaybackService.instance?.cycleRepeat() ?? this.repeatMode;
-              }, 'player_repeat')
+            this.buildIcon(() => this.modeGlyph(), 20,
+              () => this.shuffleOn || this.repeatMode !== RepeatMode.Off ?
+                this.accentFg() : this.fg2(), (): void => {
+                this.cyclePlayMode();
+              }, 'player_mode')
             Blank()
             this.buildIcon(() => this.isFavorite ? $r('sys.symbol.heart_fill') :
               $r('sys.symbol.heart'), 20,
@@ -1518,11 +1515,6 @@ export struct PlayerSheet {
               (): void => {
                 this.toggleFavorite();
               }, 'player_favorite')
-            Blank()
-            this.buildIcon(() => $r('sys.symbol.shuffle'), 20,
-              () => this.shuffleOn ? this.accentFg() : this.fg2(), (): void => {
-                this.toggleShuffle();
-              }, 'player_shuffle')
             Blank()
             this.buildIcon(() => $r('sys.symbol.list_bullet'), 20,
               () => this.fg2(), (): void => {
@@ -1714,14 +1706,50 @@ export struct PlayerSheet {
     }
   }
 
-  private repeatIcon(): Resource {
+  /** 播放设备入口自定义外观 */
+  @Builder
+  devicePickerBuilder() {
+    Column() {
+      SymbolGlyph($r('sys.symbol.statusbar_cast'))
+        .fontSize(20)
+        .fontColor([this.fg1()])
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
+  /** 播放模式槽字形：随机 / 单曲循环 / 列表循环 / 顺序 */
+  private modeGlyph(): Resource {
+    if (this.shuffleOn) {
+      return $r('sys.symbol.shuffle');
+    }
     if (this.repeatMode === RepeatMode.One) {
       return $r('sys.symbol.repeat_1');
     }
-    return $r('sys.symbol.repeat');
+    if (this.repeatMode === RepeatMode.All) {
+      return $r('sys.symbol.repeat');
+    }
+    return $r('sys.symbol.order_play');
   }
 
-  private speedLabel(): ResourceColor {
-    return this.speedRate === 1 ? this.fg2() : this.accentFg();
+  /** 播放模式单槽循环：顺序 → 随机 → 列表循环 → 单曲循环 → 顺序 */
+  private cyclePlayMode(): void {
+    if (this.shuffleOn) {
+      // 随机 → 列表循环：恢复原顺序并进入循环
+      this.restoreShuffledOrder();
+      const service: PlaybackService | null = PlaybackService.instance;
+      this.repeatMode = service?.cycleRepeat() ?? this.repeatMode;
+      return;
+    }
+    if (this.repeatMode === RepeatMode.Off) {
+      // 顺序 → 随机
+      this.toggleShuffle();
+      return;
+    }
+    // 列表循环 → 单曲循环 → 顺序
+    const service: PlaybackService | null = PlaybackService.instance;
+    this.repeatMode = service?.cycleRepeat() ?? this.repeatMode;
   }
+
 }
