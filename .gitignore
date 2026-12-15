@@ -30,3 +30,4 @@ __pycache__/
 *.hsp
 *.app
 .DS_Store
+scripts/git-hooks/strip-signing.py

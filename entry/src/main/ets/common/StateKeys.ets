@@ -28,4 +28,14 @@ export class StateKeys {
   static readonly PENDING_SONG_DETAIL: string = 'pending_song_detail';
   /** 路由框架跨页面同步演示计数（P3 移除） */
   static readonly SYNC_DEMO: string = 'syncDemoCounter';
+  /** 扫描进行中（首页进度条与设置页扫描弹窗共用） */
+  static readonly SCAN_RUNNING: string = 'scan_running';
+  /** 扫描阶段（ScanStep 枚举值） */
+  static readonly SCAN_STEP: string = 'scan_step';
+  /** 扫描进度百分比（0-100） */
+  static readonly SCAN_PERCENT: string = 'scan_percent';
+  /** 扫描正在处理的文件路径 */
+  static readonly SCAN_FILE: string = 'scan_file';
+  /** 本轮扫描是否被用户取消 */
+  static readonly SCAN_CANCELLED: string = 'scan_cancelled';
 }

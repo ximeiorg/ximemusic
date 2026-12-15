@@ -76,3 +76,23 @@ export class ScanProgress {
     return ScanProgress.sharedInstance;
   }
 }
+
+/** 扫描阶段文案（首页进度条与设置页弹窗共用） */
+export function scanStepTitle(step: ScanStep): string {
+  if (step === ScanStep.DIR_SCAN) {
+    return '正在查找音乐文件…';
+  }
+  if (step === ScanStep.TAG_PARSE) {
+    return '正在读取歌曲信息…';
+  }
+  if (step === ScanStep.DATABASE) {
+    return '正在写入媒体库…';
+  }
+  return '正在扫描音乐…';
+}
+
+/** 路径末段（当前处理文件名展示用） */
+export function lastSegment(path: string): string {
+  const index: number = path.lastIndexOf('/');
+  return index >= 0 ? path.substring(index + 1) : path;
+}

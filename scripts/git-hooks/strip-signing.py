@@ -51,12 +51,11 @@ def strip_signing(text: str) -> str:
     text = text[:open_idx] + '[]' + text[end + 1:]
 
     # 去掉 products 中的 "signingConfig": "default"（未签名构建不需要）
-    out_lines = []
-    for line in text.split('\n'):
-        if '"signingConfig"' in line and line.strip().startswith('"signingConfig"'):
-            continue
-        out_lines.append(line)
-    return '\n'.join(out_lines)
+    # 注意：products 里的 "signingConfig": "default" 引用要**保留**。
+    # 只清空 signingConfigs 数组即可让仓库不含任何签名材料；若把引用也删掉，
+    # 本地 DevEco「自动签名」重新写入 signingConfigs 后仍会报
+    # `No signingConfig found for product default`，导致只能出 unsigned 包。
+    return text
 
 
 def main() -> int:

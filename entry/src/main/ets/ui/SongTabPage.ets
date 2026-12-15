@@ -27,7 +27,7 @@ import { Sorter, SortType, SortSource } from '../model/Sorter';
 import { Logger } from '../common/Logger';
 import { fileIo } from '@kit.CoreFileKit';
 import { EventBus, Events } from '../common/EventBus';
-import { fastScrollIndex } from './FastScroll';
+import { initialOf } from '../model/PinyinInitial';
 import { NowPlayingBars } from './NowPlayingBars';
 import { CoverArt } from './CoverArt';
 import { SongRow, tapSongRow } from './SongRow';
@@ -117,6 +117,12 @@ function durationText(ms: number | null): string {
   return `${min}:${sec < 10 ? '0' : ''}${sec}`;
 }
 
+/** 索引栏槽位：A-Z 后接 #（通讯录惯例） */
+const INDEX_LABELS: string[] = [
+  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L',
+  'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '#'
+];
+
 /** 歌曲页支持的 13 种排序（对应安卓 sort_menu 可见项） */
 export const SONG_SORT_TYPES: SortType[] = [
   SortType.NaturalOrder,
@@ -152,11 +158,14 @@ export struct SongTabPage {
   @Prop topInset: number = TopBar.HEIGHT;
   /** 列表滚动偏移回调，供页面驱动顶部栏渐变 */
   onScrollY: (offset: number) => void = (offset: number): void => {};
+  /** 索引栏轨道高度（vp，手指→槽位映射用） */
   @State private trackHeight: number = 0;
-  @State private thumbRatio: number = -1;
-  @State private showBubble: boolean = false;
-  @State private bubbleText: string = '';
-  @State private bubbleY: number = 0;
+  /** 索引栏当前按下槽位（-1 无） */
+  @State private indexActive: number = -1;
+  /** 索引栏中央气泡字母 */
+  @State private indexBubble: string = '';
+  /** 字母 → 当前排序下首个下标（@State Map：重建后驱动置灰刷新） */
+  @State private indexFirst: Map<string, number> = new Map();
   @State private detailSong: Song | null = null;
   @State private renameSong: Song | null = null;
   /** P3-35 加入播放列表对话框 */
@@ -239,6 +248,7 @@ export struct SongTabPage {
       this.songs = Sorter.sort(songs, this.sortType, this.sortSource);
       this.count = this.songs.length;
       this.source.setData(this.songs);
+      this.rebuildIndex();
       if (this.pendingDetailPath.length > 0) {
         const p: string = this.pendingDetailPath;
         this.pendingDetailPath = '';
@@ -294,6 +304,7 @@ export struct SongTabPage {
     this.sortType = type;
     this.songs = Sorter.sort(this.songs, type, this.sortSource);
     this.source.setData(this.songs);
+    this.rebuildIndex();
     PreferencesManager.setRaw(sortKeyOf('songs'), sortTypeNameOf(type));
     PreferencesManager.flush();
   }
@@ -926,18 +937,55 @@ export struct SongTabPage {
       }))
   }
 
-  private onFastScrollUpdate(event: GestureEvent): void {
+  /** 重建索引：每个字母记住当前排序下的首个下标 */
+  private rebuildIndex(): void {
+    this.indexFirst.clear();
+    for (let i: number = 0; i < this.songs.length; i++) {
+      const letter: string = initialOf(this.songs[i].title);
+      if (!this.indexFirst.has(letter)) {
+        this.indexFirst.set(letter, i);
+      }
+    }
+  }
+
+  /** 字母→下标：本字母无曲时向后、再向前找最近的存在字母 */
+  private nearestIndexOf(letter: string): number {
+    const direct: number | undefined = this.indexFirst.get(letter);
+    if (direct !== undefined) {
+      return direct;
+    }
+    const pos: number = INDEX_LABELS.indexOf(letter);
+    for (let i: number = pos + 1; i < INDEX_LABELS.length; i++) {
+      const hit: number | undefined = this.indexFirst.get(INDEX_LABELS[i]);
+      if (hit !== undefined) {
+        return hit;
+      }
+    }
+    for (let i: number = pos - 1; i >= 0; i--) {
+      const hit: number | undefined = this.indexFirst.get(INDEX_LABELS[i]);
+      if (hit !== undefined) {
+        return hit;
+      }
+    }
+    return -1;
+  }
+
+  /** 索引栏拖动：手指 Y → 槽位 → 该字母首个下标；气泡显按下字母 */
+  private onIndexDragUpdate(event: GestureEvent): void {
     if (this.trackHeight <= 0) {
       return;
     }
-    const ratio: number = event.fingerList[0].localY / this.trackHeight;
-    const index: number = fastScrollIndex(ratio, this.songs.length);
-    this.scroller.scrollToIndex(index, false);
-    const song: Song | undefined = this.songs[index];
-    this.bubbleText = song !== undefined ? song.title : '';
-    this.bubbleY = this.getUIContext().px2vp(event.fingerList[0].globalY);
-    this.thumbRatio = Math.min(1, Math.max(0, ratio));
-    this.showBubble = true;
+    const slotCount: number = INDEX_LABELS.length;
+    const slotH: number = this.trackHeight / slotCount;
+    let slot: number = Math.floor(event.fingerList[0].localY / slotH);
+    slot = Math.min(slotCount - 1, Math.max(0, slot));
+    this.indexActive = slot;
+    const label: string = INDEX_LABELS[slot];
+    this.indexBubble = label;
+    const target: number = this.nearestIndexOf(label);
+    if (target >= 0) {
+      this.scroller.scrollToIndex(target, false);
+    }
   }
 
   build() {
@@ -991,9 +1039,22 @@ export struct SongTabPage {
             this.onScrollY(this.scroller.currentOffset().yOffset);
           })
         }
-        // P3-06 快速滚动拖动条 + 气泡
-        Column()
-          .width(20)
+        // 通讯录式字母索引栏：点按/拖动跳到该字母第一首（无曲字母置灰）
+        if (this.count > 0) {
+          Column() {
+            ForEach(INDEX_LABELS, (label: string, slot: number) => {
+              Text(label)
+                .fontSize(9)
+                .fontWeight(this.indexActive === slot ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.indexActive === slot ?
+                  $r('app.color.color_accent') : $r('app.color.color_text_secondary'))
+                .opacity(this.indexActive === slot || this.indexFirst.has(label) ? 1 : 0.3)
+                .width('100%')
+                .layoutWeight(1)
+                .textAlign(TextAlign.Center)
+            }, (label: string) => label)
+          }
+          .width(22)
           .height('100%')
           .position({ right: 0, top: 0 })
           .onAreaChange((oldValue: Area, newValue: Area): void => {
@@ -1001,22 +1062,12 @@ export struct SongTabPage {
           })
           .gesture(PanGesture({ fingers: 1, distance: 2 })
             .onActionUpdate((event: GestureEvent): void => {
-              this.onFastScrollUpdate(event);
+              this.onIndexDragUpdate(event);
             })
             .onActionEnd((event: GestureEvent): void => {
-              this.showBubble = false;
-              this.thumbRatio = -1;
+              this.indexActive = -1;
+              this.indexBubble = '';
             }))
-        if (this.thumbRatio >= 0) {
-          Column()
-            .width(4)
-            .height(48)
-            .borderRadius(2)
-            .backgroundColor($r('app.color.color_text_secondary'))
-            .position({
-              right: 8,
-              top: this.thumbRatio * Math.max(0, this.trackHeight - 48)
-            })
         }
         if (this.detailSong !== null) {
           this.detailOverlay(this.detailSong)
@@ -1027,14 +1078,21 @@ export struct SongTabPage {
         if (this.addPlSong !== null) {
           this.addPlaylistOverlay()
         }
-        if (this.showBubble) {
-          Text(this.bubbleText)
-            .fontSize(12)
-            .fontColor($r('app.color.color_text_primary'))
-            .backgroundColor($r('app.color.color_surface_elevated'))
-            .borderRadius(8)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .position({ right: 28, top: Math.max(0, this.bubbleY - 64) })
+        // 中央大字母气泡（通讯录式）：拖索引栏时显示按下字母
+        if (this.indexBubble.length > 0) {
+          Column() {
+            Text(this.indexBubble)
+              .fontSize(32)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.color_text_primary'))
+          }
+          .width(96)
+          .height(96)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(20)
+          .backgroundColor($r('app.color.color_surface_elevated'))
+          .shadow({ radius: 24, color: '#33000000', offsetY: 6 })
+          .hitTestBehavior(HitTestMode.None)
         }
       }
       .layoutWeight(1)

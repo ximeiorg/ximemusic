@@ -20,10 +20,17 @@ import { EventBus, Events } from '../common/EventBus';
 import { PreferencesManager, PrefBoolKey, PrefStrKey } from '../data/PreferencesManager';
 import { ThemeManager, ThemeModes } from '../common/ThemeManager';
 import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import uiMaterial from '@ohos.arkui.uiMaterial';
 import { MaterialKit } from '../ui/Material';
 import { NavTitleBar } from '../ui/NavTitleBar';
 import { Routes } from '../common/Routes';
+import { StateKeys } from '../common/StateKeys';
+import { LibraryScanner } from '../data/LibraryScanner';
+import { ScanResult } from '../data/ScanController';
+import { ScanStep, scanStepTitle, lastSegment } from '../data/ScanProgress';
+import { DirectoryPicker } from '../data/DirectoryPicker';
+import { AuthorizedDirs } from '../data/AuthorizedDirs';
 
 /**
  * 设置页：分组卡片 + 行内开关，遵循鸿蒙设置类页面的分组与留白节奏。
@@ -50,6 +57,23 @@ export struct SettingsPage {
   ownerStack: NavPathStack | null = null;
   /** 内嵌时是否显示自带标题（外层已有标题栏时关闭） */
   showTitle: boolean = true;
+  /** 扫描状态（AppStorage 镜像，与首页进度条共用） */
+  @StorageProp(StateKeys.SCAN_RUNNING) @Watch('onScanRunningChange') private scanRunning: boolean = false;
+  @StorageProp(StateKeys.SCAN_STEP) private scanStep: number = ScanStep.NOT_STARTED;
+  @StorageProp(StateKeys.SCAN_PERCENT) private scanPercent: number = 0;
+  @StorageProp(StateKeys.SCAN_FILE) private scanFile: string = '';
+  /** 深度扫描确认弹窗 */
+  @State private showDeepConfirm: boolean = false;
+  /** 扫描进度/结果弹窗 */
+  @State private showScanPanel: boolean = false;
+  /** 扫描结果文案（结束后展示） */
+  @State private scanResultText: string = '';
+  /** 授权目录管理弹窗 */
+  @State private showDirSheet: boolean = false;
+  /** 已授权目录列表 */
+  @State private dirs: string[] = [];
+  /** 目录操作提示文案 */
+  @State private dirInfo: string = '';
   private stack: NavPathStack = new NavPathStack();
   /** 状态栏高度（px）：独立页面时标题栏自行让位 */
   @StorageProp('insetTopPx') private insetTopPx: number = 0;
@@ -61,6 +85,7 @@ export struct SettingsPage {
     this.centeredTitle = PreferencesManager.getBoolean(PrefBoolKey.CENTERED_TITLE);
     this.themeMode = PreferencesManager.getString(PrefStrKey.THEME_MODE);
     this.externalControl = PreferencesManager.getBoolean(PrefBoolKey.EXTERNAL_CONTROL);
+    this.dirs = AuthorizedDirs.list();
   }
 
   /** 切换配色模式并立即生效 */
@@ -91,6 +116,89 @@ export struct SettingsPage {
   private about(): void {
     const stack: NavPathStack | null = this.ownerStack !== null ? this.ownerStack : this.stack;
     stack.pushPathByName(Routes.ABOUT, new Object());
+  }
+
+  /** 别处发起的扫描结束：弹窗里补上通用结果文案 */
+  private onScanRunningChange(): void {
+    if (!this.scanRunning && this.showScanPanel && this.scanResultText.length === 0) {
+      const cancelled: boolean = AppStorage.get<boolean>(StateKeys.SCAN_CANCELLED) === true;
+      this.scanResultText = cancelled ? '扫描已取消' : '扫描完成';
+    }
+  }
+
+  /** 快速刷新：直接开扫；已在扫描中则只打开进度弹窗 */
+  private quickRefresh(): void {
+    if (this.scanRunning) {
+      this.showScanPanel = true;
+      return;
+    }
+    this.startScan(false);
+  }
+
+  /** 深度扫描：先弹确认（重读全部标签，耗时较长） */
+  private deepScan(): void {
+    if (this.scanRunning) {
+      this.showScanPanel = true;
+      return;
+    }
+    this.showDeepConfirm = true;
+  }
+
+  /** 目录管理入口：刷新列表后打开弹窗 */
+  private openDirSheet(): void {
+    this.dirs = AuthorizedDirs.list();
+    this.dirInfo = '';
+    this.showDirSheet = true;
+  }
+
+  /** 移除一个授权目录 */
+  private removeDir(uri: string): void {
+    AuthorizedDirs.remove(uri);
+    this.dirs = AuthorizedDirs.list();
+  }
+
+  /** 选择目录：授权成功后就地快速刷新并展示扫描弹窗 */
+  private pickDirs(): void {
+    const ctx: common.UIAbilityContext | undefined =
+      this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (ctx === undefined) {
+      return;
+    }
+    DirectoryPicker.pick(ctx).then((uris: string[]): void => {
+      if (uris.length === 0) {
+        this.dirInfo = '已取消';
+        return;
+      }
+      AuthorizedDirs.persistAndSave(uris).then((ok: boolean): void => {
+        this.dirInfo = ok ? '已添加目录' : `授权目录上限 ${AuthorizedDirs.MAX_DIRS} 个`;
+        this.dirs = AuthorizedDirs.list();
+        if (ok) {
+          // 选完目录立刻扫描，用户不用再去菜单里手动刷新
+          this.startScan(false);
+        }
+      });
+    });
+  }
+
+  /** 启动扫描并在本页展示进度弹窗 */
+  private startScan(deep: boolean): void {
+    const ctx: common.UIAbilityContext | undefined =
+      this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (ctx === undefined) {
+      return;
+    }
+    this.showDeepConfirm = false;
+    this.showDirSheet = false;
+    this.showScanPanel = true;
+    this.scanResultText = '';
+    LibraryScanner.getShared().scan(ctx, deep).then((result: ScanResult | null): void => {
+      if (result === null) {
+        return;
+      }
+      this.scanResultText = result.cancelled ? '扫描已取消' : `扫描完成：${result.saved} 首`;
+    }).catch((err: BusinessError): void => {
+      this.scanResultText = '扫描失败';
+    });
   }
 
   /** 分组标题 */
@@ -282,15 +390,15 @@ export struct SettingsPage {
         this.caption('媒体库')
         Column() {
           this.actionRow('选择音乐目录', '授权存放音乐的文件夹，授权后自动扫描', (): void => {
-            EventBus.emit(Events.MAIN_OPEN_DIR_SHEET);
+            this.openDirSheet();
           })
           this.separator()
           this.actionRow('快速刷新', '重新扫描已授权目录中新增与变更的文件', (): void => {
-            EventBus.emit(Events.MAIN_SCAN_QUICK);
+            this.quickRefresh();
           })
           this.separator()
           this.actionRow('深度扫描', '忽略缓存，重新读取全部文件的标签信息', (): void => {
-            EventBus.emit(Events.MAIN_SCAN_DEEP);
+            this.deepScan();
           })
         }
         .width('100%')
@@ -374,6 +482,249 @@ export struct SettingsPage {
     .backgroundColor(this.pureDarkOn ? '#000000' : $r('app.color.color_page_background'))
   }
 
+  /** 授权目录管理弹窗卡片 */
+  @Builder
+  dirCard() {
+    Column({ space: 12 }) {
+      Text(`已授权目录（${this.dirs.length}/${AuthorizedDirs.MAX_DIRS}）`)
+        .fontSize(16)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.color_text_primary'))
+        .width('100%')
+      if (this.dirInfo.length > 0) {
+        Text(this.dirInfo)
+          .fontSize(12)
+          .fontColor($r('app.color.color_text_secondary'))
+          .width('100%')
+      }
+      if (this.dirs.length === 0) {
+        Text('还没有授权目录，点击下方添加')
+          .fontSize(13)
+          .fontColor($r('app.color.color_text_secondary'))
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .padding({ top: 8, bottom: 8 })
+      } else {
+        Scroll() {
+          Column({ space: 8 }) {
+            ForEach(this.dirs, (uri: string) => {
+              Row({ space: 8 }) {
+                Text(uri.length > 24 ? `…${uri.substring(uri.length - 24)}` : uri)
+                  .fontSize(12)
+                  .fontColor($r('app.color.color_text_primary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+                Button('移除')
+                  .height(28)
+                  .fontSize(12)
+                  .padding({ left: 12, right: 12 })
+                  .backgroundColor($r('app.color.color_cover_placeholder'))
+                  .fontColor($r('app.color.color_text_primary'))
+                  .borderRadius(14)
+                  .onClick((): void => {
+                    this.removeDir(uri);
+                  })
+              }
+              .width('100%')
+            }, (uri: string) => uri)
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .constraintSize({ maxHeight: 260 })
+        .scrollBar(BarState.Auto)
+        .align(Alignment.Top)
+      }
+      Button('添加目录')
+        .width('100%')
+        .height(40)
+        .backgroundColor($r('app.color.color_accent'))
+        .fontColor(Color.White)
+        .onClick((): void => {
+          this.pickDirs();
+        })
+    }
+    .width(300)
+    .padding(24)
+    .backgroundColor($r('app.color.color_surface_elevated'))
+    .borderRadius(24)
+    .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+    .onClick((): void => {
+      // 卡片本体吃掉点击，避免冒泡到遮罩把弹窗关掉
+    })
+  }
+
+  /** 授权目录管理遮罩层 */
+  @Builder
+  dirOverlay() {
+    Column() {
+      this.dirCard()
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#66000000')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .position({ x: 0, y: 0 })
+    .zIndex(30)
+    .onClick((): void => {
+      this.showDirSheet = false;
+    })
+  }
+
+  /** 深度扫描确认弹窗卡片 */
+  @Builder
+  deepConfirmCard() {
+    Column({ space: 16 }) {
+      Text('深度扫描')
+        .fontSize(18)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.color_text_primary'))
+      Text('忽略缓存，重新读取全部文件的标签信息。曲库越大耗时越长。')
+        .fontSize(14)
+        .fontColor($r('app.color.color_text_secondary'))
+        .textAlign(TextAlign.Center)
+      Row({ space: 12 }) {
+        Button('取消')
+          .layoutWeight(1)
+          .height(40)
+          .backgroundColor($r('app.color.color_cover_placeholder'))
+          .fontColor($r('app.color.color_text_primary'))
+          .onClick((): void => {
+            this.showDeepConfirm = false;
+          })
+        Button('开始扫描')
+          .layoutWeight(1)
+          .height(40)
+          .backgroundColor($r('app.color.color_accent'))
+          .fontColor(Color.White)
+          .onClick((): void => {
+            this.startScan(true);
+          })
+      }
+      .width('100%')
+    }
+    .width(300)
+    .padding(24)
+    .backgroundColor($r('app.color.color_surface_elevated'))
+    .borderRadius(24)
+    .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+    .onClick((): void => {
+      // 卡片本体吃掉点击，避免冒泡到遮罩把弹窗关掉
+    })
+  }
+
+  /** 深度扫描确认遮罩层 */
+  @Builder
+  deepConfirmOverlay() {
+    Column() {
+      this.deepConfirmCard()
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#66000000')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .position({ x: 0, y: 0 })
+    .zIndex(30)
+    .onClick((): void => {
+      this.showDeepConfirm = false;
+    })
+  }
+
+  /** 扫描进度/结果弹窗卡片 */
+  @Builder
+  scanPanelCard() {
+    Column({ space: 12 }) {
+      if (this.scanResultText.length === 0) {
+        // 进行中：阶段 + 进度 + 当前文件 + 取消
+        Row({ space: 10 }) {
+          LoadingProgress()
+            .width(20)
+            .height(20)
+            .color($r('app.color.color_accent'))
+          Text(scanStepTitle(this.scanStep))
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.color_text_primary'))
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Progress({ value: this.scanPercent, total: 100, type: ProgressType.Linear })
+          .width('100%')
+          .height(4)
+          .color($r('app.color.color_accent'))
+          .backgroundColor($r('app.color.color_cover_placeholder'))
+          .visibility(this.scanStep === ScanStep.DIR_SCAN ? Visibility.Hidden : Visibility.Visible)
+
+        if (this.scanFile.length > 0) {
+          Text(lastSegment(this.scanFile))
+            .fontSize(12)
+            .fontColor($r('app.color.color_text_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+
+        Button('取消扫描')
+          .width('100%')
+          .height(40)
+          .backgroundColor($r('app.color.color_cover_placeholder'))
+          .fontColor($r('app.color.color_text_primary'))
+          .onClick((): void => {
+            LibraryScanner.getShared().cancel();
+          })
+      } else {
+        // 已结束：结果文案 + 完成
+        Text(this.scanResultText)
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.color_text_primary'))
+          .textAlign(TextAlign.Center)
+          .width('100%')
+        Button('完成')
+          .width('100%')
+          .height(40)
+          .backgroundColor($r('app.color.color_accent'))
+          .fontColor(Color.White)
+          .onClick((): void => {
+            this.showScanPanel = false;
+          })
+      }
+    }
+    .width(300)
+    .padding(24)
+    .backgroundColor($r('app.color.color_surface_elevated'))
+    .borderRadius(24)
+    .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+    .onClick((): void => {
+      // 卡片本体吃掉点击，避免冒泡到遮罩把弹窗关掉
+    })
+  }
+
+  /** 扫描遮罩层：结束后点遮罩也可关闭，进行中只允许取消 */
+  @Builder
+  scanOverlay() {
+    Column() {
+      this.scanPanelCard()
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#66000000')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .position({ x: 0, y: 0 })
+    .zIndex(30)
+    .onClick((): void => {
+      if (this.scanResultText.length > 0) {
+        this.showScanPanel = false;
+      }
+    })
+  }
+
   @Builder
   titleBar() {
     NavTitleBar({ title: '设置', onBack: (): void => {
@@ -387,6 +738,15 @@ export struct SettingsPage {
     if (this.embedded) {
       Column() {
         this.body()
+        if (this.showDirSheet) {
+          this.dirOverlay()
+        }
+        if (this.showDeepConfirm) {
+          this.deepConfirmOverlay()
+        }
+        if (this.showScanPanel) {
+          this.scanOverlay()
+        }
       }
       .width('100%')
       .height('100%')

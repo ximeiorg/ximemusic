@@ -26,9 +26,9 @@ import { Routes } from '../common/Routes';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DirectoryPicker } from '../data/DirectoryPicker';
 import { AuthorizedDirs } from '../data/AuthorizedDirs';
-import { ScanController, ScanResult } from '../data/ScanController';
-import { ScanProgress, ScanProgressListener, ScanStep } from '../data/ScanProgress';
-import { WalkHandle } from '../data/DirWalker';
+import { ScanResult } from '../data/ScanController';
+import { ScanStep, scanStepTitle, lastSegment } from '../data/ScanProgress';
+import { LibraryScanner } from '../data/LibraryScanner';
 import { ArtistBrief, AlbumBrief, LibraryStore } from '../data/LibraryStore';
 import { Song } from '../model/LibraryEntities';
 import { PlaybackService } from '../playback/PlaybackService';
@@ -109,17 +109,11 @@ export struct MainTabs {
   /** 状态栏高度（px）：全屏布局下页面自己让位 */
   @StorageProp('insetTopPx') private insetTopPx: number = 0;
   private mainScroller: Scroller = new Scroller();
-  /** 扫描进度（扫描期间顶部浮出进度卡） */
-  @State private scanning: boolean = false;
-  @State private scanStep: number = ScanStep.NOT_STARTED;
-  @State private scanPercent: number = 0;
-  @State private scanFile: string = '';
-  private walkHandle: WalkHandle = new WalkHandle();
-  private scanListener: ScanProgressListener = (progress: ScanProgress): void => {
-    this.scanStep = progress.step;
-    this.scanPercent = progress.percentage !== null ? progress.percentage : 0;
-    this.scanFile = progress.path !== null ? progress.path : '';
-  };
+  /** 扫描进度（AppStorage 镜像，与设置页扫描弹窗共用；扫描期间顶部浮出进度卡） */
+  @StorageProp(StateKeys.SCAN_RUNNING) private scanning: boolean = false;
+  @StorageProp(StateKeys.SCAN_STEP) private scanStep: number = ScanStep.NOT_STARTED;
+  @StorageProp(StateKeys.SCAN_PERCENT) private scanPercent: number = 0;
+  @StorageProp(StateKeys.SCAN_FILE) private scanFile: string = '';
   @State private dirInfo: string = '';
 
   private libraryListener: (payload?: Object) => void = (): void => {
@@ -156,7 +150,6 @@ export struct MainTabs {
     EventBus.on(Events.MAIN_SCAN_QUICK, this.scanQuickListener);
     EventBus.on(Events.MAIN_SCAN_DEEP, this.scanDeepListener);
     EventBus.on(Events.MAIN_CLEAN_SANDBOX, this.cleanListener);
-    ScanProgress.getShared().addListener(this.scanListener);
   }
 
   aboutToDisappear(): void {
@@ -169,7 +162,6 @@ export struct MainTabs {
     EventBus.off(Events.MAIN_SCAN_QUICK, this.scanQuickListener);
     EventBus.off(Events.MAIN_SCAN_DEEP, this.scanDeepListener);
     EventBus.off(Events.MAIN_CLEAN_SANDBOX, this.cleanListener);
-    ScanProgress.getShared().removeListener(this.scanListener);
   }
 
   private refreshDirs(): void {
@@ -288,52 +280,25 @@ export struct MainTabs {
     this.runScan(false);
   };
 
+  /** 启动扫描（执行与状态镜像由 LibraryScanner 单例承担） */
   private runScan(deep: boolean): void {
     const ctx: common.UIAbilityContext | undefined = this.hostContext();
-    if (ctx === undefined) {
+    if (ctx === undefined || this.scanning) {
       return;
     }
-    if (this.scanning) {
-      return;
-    }
-    this.walkHandle = new WalkHandle();
-    this.scanning = true;
-    this.scanStep = ScanStep.DIR_SCAN;
-    this.scanPercent = 0;
-    this.scanFile = '';
-    ScanController.scan(ctx, deep, this.walkHandle).then((result: ScanResult): void => {
-      this.scanning = false;
+    LibraryScanner.getShared().scan(ctx, deep).then((result: ScanResult | null): void => {
+      if (result === null) {
+        return;
+      }
       this.toast(result.cancelled ? '扫描已取消' : `扫描完成：${result.saved} 首`);
       const svc: PlaybackService | null = PlaybackService.instance;
       if (svc !== null) {
         svc.refreshCurrentMeta();
       }
-      this.loadHome();
     }).catch((err: BusinessError): void => {
-      this.scanning = false;
       this.toast('扫描失败');
       LOG.error('scan fail: ' + JSON.stringify(err));
     });
-  }
-
-  /** 当前文件只显示文件名，避免整条路径撑满 */
-  private scanFileName(): string {
-    const index: number = this.scanFile.lastIndexOf('/');
-    return index >= 0 ? this.scanFile.substring(index + 1) : this.scanFile;
-  }
-
-  /** 扫描阶段文案 */
-  private scanTitle(): string {
-    if (this.scanStep === ScanStep.DIR_SCAN) {
-      return '正在查找音乐文件…';
-    }
-    if (this.scanStep === ScanStep.TAG_PARSE) {
-      return '正在读取歌曲信息…';
-    }
-    if (this.scanStep === ScanStep.DATABASE) {
-      return '正在写入媒体库…';
-    }
-    return '正在扫描音乐…';
   }
 
   /** 扫描进度卡：浮在顶部栏下方，扫描期间显示 */
@@ -345,7 +310,7 @@ export struct MainTabs {
           .width(18)
           .height(18)
           .color($r('app.color.color_accent'))
-        Text(this.scanTitle())
+        Text(scanStepTitle(this.scanStep))
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.color_text_primary'))
@@ -355,7 +320,7 @@ export struct MainTabs {
           .fontColor($r('app.color.color_accent'))
           .padding({ left: 8, top: 4, bottom: 4 })
           .onClick((): void => {
-            this.walkHandle.cancelled = true;
+            LibraryScanner.getShared().cancel();
           })
       }
       .width('100%')
@@ -369,7 +334,7 @@ export struct MainTabs {
         .visibility(this.scanStep === ScanStep.DIR_SCAN ? Visibility.Hidden : Visibility.Visible)
 
       if (this.scanFile.length > 0) {
-        Text(this.scanFileName())
+        Text(lastSegment(this.scanFile))
           .fontSize(12)
           .fontColor($r('app.color.color_text_secondary'))
           .maxLines(1)

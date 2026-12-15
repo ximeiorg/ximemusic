@@ -9,6 +9,8 @@ import trackInferTest from './TrackInfer.test';
 import coverPickTest from './CoverPick.test';
 import scanCacheTest from './ScanCache.test';
 import scanProgressTest from './ScanProgress.test';
+import libraryScannerTest from './LibraryScanner.test';
+import pinyinInitialTest from './PinyinInitial.test';
 import coverCacheTest from './CoverCache.test';
 import multiQueuesTest from './MultiQueues.test';
 import lyricsTest from './Lyrics.test';
@@ -48,6 +50,8 @@ export default function testsuite() {
   coverPickTest();
   scanCacheTest();
   scanProgressTest();
+  libraryScannerTest();
+  pinyinInitialTest();
   folderTreeTest();
   recentlyAddedTest();
   sorterTest();
